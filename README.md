@@ -42,7 +42,7 @@ Supabase Auth manages user accounts. Self-registration is disabled by design.
 
 - Open the URL in your browser and log in
 - Add clients, projects and optionally phases via Manage
-- Log hours via Register
+- Log hours via Register. An hours field accepts `1:30`, `1.5`, `1,5`, `2` (hours), `90m`, `40min`, `40 minuten`, `2u`, `2 uur`, `2h`, `1u30`, `1h30`, `1 uur 30 min`. After leaving the field it shows how it was read (`40min` → `0:40`). Anything else, or more than 24 hours in one field, turns red and is not saved: the app never guesses. Rules and tests: `time.js`, `tests/time.test.js`.
 
 ## Backup and restore
 
@@ -70,6 +70,7 @@ The restore only accepts schema version 0 (the current `schema.sql`). Release 2 
 
 - `index.html` - page structure
 - `style.css` - styling
+- `time.js` - reading hours input (pure, tested)
 - `app.js` - UI logic (Helpers, Register, Report, Manage, App)
 - `data-service.js` - data layer (replaceable), backup and CSV export
 - `schema.sql` - database schema

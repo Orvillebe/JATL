@@ -76,26 +76,9 @@ const Helpers = (() => {
     return `${from} - ${to}`;
   }
 
-  function parseTime(str) {
-    if (!str) return 0;
-    str = str.trim().toLowerCase().replace(',', '.');
-
-    const mMatch = str.match(/^(\d+)\s*m$/);
-    if (mMatch) return parseInt(mMatch[1]);
-
-    const colonMatch = str.match(/^(\d+):(\d{1,2})$/);
-    if (colonMatch) return parseInt(colonMatch[1]) * 60 + parseInt(colonMatch[2]);
-
-    const uMatch = str.match(/^(\d+)\s*u\s*(\d{1,2})$/);
-    if (uMatch) return parseInt(uMatch[1]) * 60 + parseInt(uMatch[2]);
-
-    const uOnly = str.match(/^(\d+\.?\d*)\s*u$/);
-    if (uOnly) return Math.round(parseFloat(uOnly[1]) * 60);
-
-    const num = parseFloat(str);
-    if (isNaN(num)) return 0;
-    return Math.round(num * 60);
-  }
+  // Reading hours input lives in time.js (pure, tested): minutes, 0 for empty, null when not understood.
+  const { parseTime, formatClock } = JatlTime;
+  const TIME_HELP = 'Schrijf bv. 1:30, 1.5, 90m, 40min of 1u30 (hoogstens 24 uur).';
 
   function formatHours(minutes) {
     const h = Math.floor(minutes / 60);
@@ -116,7 +99,7 @@ const Helpers = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  return { $, $$, toast, esc, act, download, getWeekDates, formatDate, formatDateShort, formatWeekLabel, parseTime, formatHours };
+  return { $, $$, toast, esc, act, download, getWeekDates, formatDate, formatDateShort, formatWeekLabel, parseTime, formatClock, TIME_HELP, formatHours };
 })();
 
 
@@ -125,7 +108,16 @@ const Helpers = (() => {
    ============================================= */
 
 const Register = (() => {
-  const { $, $$, toast, esc, act, getWeekDates, formatDate, formatDateShort, formatWeekLabel, parseTime, formatHours } = Helpers;
+  const { $, $$, toast, esc, act, getWeekDates, formatDate, formatDateShort, formatWeekLabel, parseTime, formatClock, TIME_HELP, formatHours } = Helpers;
+
+  // After typing in a day field: show how it was read ("40min" -> "0:40"), or mark it when not understood.
+  // Returns minutes or null.
+  function checkDayInput(inp) {
+    const minutes = parseTime(inp.value);
+    inp.classList.toggle('invalid', minutes === null);
+    if (minutes) inp.value = formatClock(minutes);
+    return minutes;
+  }
 
   let editingIds = null;
 
@@ -164,7 +156,7 @@ const Register = (() => {
     // edited hours into a new entry. Leave edit mode and empty the form.
     if (editingIds) {
       clearEditMode();
-      $$('.day-input').forEach(inp => inp.value = '');
+      $$('.day-input').forEach(inp => { inp.value = ''; inp.classList.remove('invalid'); });
       $('#entryNote').value = '';
       $('#noteField').classList.remove('visible');
       $('#noteToggle').textContent = '+ notitie';
@@ -231,6 +223,14 @@ const Register = (() => {
     const dayInputs = $$('.day-input');
     let totalSaved = 0;
 
+    // Refuse to save when any field is not understood: never guess what was meant.
+    const unclear = [...dayInputs].filter(inp => checkDayInput(inp) === null);
+    if (unclear.length) {
+      toast(`"${unclear[0].value}" begrijp ik niet. ${TIME_HELP}`, 5000);
+      unclear[0].focus();
+      return;
+    }
+
     for (let i = 0; i < dayInputs.length; i++) {
       const minutes = parseTime(dayInputs[i].value);
       if (!minutes || minutes <= 0) continue;
@@ -261,7 +261,7 @@ const Register = (() => {
 
     clearEditMode();
 
-    dayInputs.forEach(inp => inp.value = '');
+    dayInputs.forEach(inp => { inp.value = ''; inp.classList.remove('invalid'); });
     $('#entryNote').value = '';
     $('#noteField').classList.remove('visible');
     $('#noteToggle').textContent = '+ notitie';
@@ -332,7 +332,7 @@ const Register = (() => {
         await updateProjectDropdown();
         $('#entryProject').value = chip.dataset.project;
         $('#entryPhase').value = chip.dataset.phase;
-        $$('.day-input').forEach(inp => inp.value = '');
+        $$('.day-input').forEach(inp => { inp.value = ''; inp.classList.remove('invalid'); });
         window.scrollTo({ top: 0, behavior: 'smooth' });
         $$('.week-chip').forEach(c => c.classList.remove('week-chip-active'));
         chip.classList.add('week-chip-active');
@@ -426,14 +426,12 @@ const Register = (() => {
       $('#entryNote').value = '';
     }
 
-    $$('.day-input').forEach(inp => inp.value = '');
+    $$('.day-input').forEach(inp => { inp.value = ''; inp.classList.remove('invalid'); });
     const entryDate = wrapper.dataset.date;
     const dayIndex = dates.findIndex(d => formatDate(d) === entryDate);
+    $$('.day-input').forEach(inp => inp.classList.remove('invalid'));
     if (dayIndex >= 0) {
-      const mins = parseInt(wrapper.dataset.minutes);
-      const h = Math.floor(mins / 60);
-      const m = mins % 60;
-      $$('.day-input')[dayIndex].value = m === 0 ? `${h}` : `${h}:${String(m).padStart(2, '0')}`;
+      $$('.day-input')[dayIndex].value = formatClock(parseInt(wrapper.dataset.minutes));
     }
 
     editingIds = ids;
@@ -562,7 +560,13 @@ const Register = (() => {
         const save = async () => {
           if (cancelled) return;
           const newMinutes = parseTime(input.value);
-          if (newMinutes && newMinutes > 0 && newMinutes !== parseInt(currentMinutes)) {
+          if (newMinutes === null) {
+            // Not understood: change nothing, say why.
+            toast(`"${input.value}" begrijp ik niet. Er is niets veranderd. ${TIME_HELP}`, 5000);
+            hoursEl.textContent = formatHours(parseInt(currentMinutes));
+            return;
+          }
+          if (newMinutes > 0 && newMinutes !== parseInt(currentMinutes)) {
             // Add the replacement first, then remove the originals (see addThenRemove).
             const original = await act(() => DataService.getEntries({ memberId, dateFrom: wrapper.dataset.date, dateTo: wrapper.dataset.date }),
               'Laden lukte niet. Er is niets veranderd.');
@@ -611,6 +615,11 @@ const Register = (() => {
   }
 
   function bindEvents(getWeekOffset, getMemberId, onWeekChange) {
+    $$('.day-input').forEach(inp => {
+      inp.addEventListener('blur', () => checkDayInput(inp));
+      inp.addEventListener('input', () => inp.classList.remove('invalid'));
+    });
+
     $('#entryCustomer').addEventListener('change', updateProjectDropdown);
 
     $('#noteToggle').addEventListener('click', () => {

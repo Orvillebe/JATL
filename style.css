@@ -755,3 +755,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
   color: #fff;
   background: repeating-linear-gradient(135deg, #b03a3a 0 14px, #8e2b2b 14px 28px);
 }
+
+/* Day field that could not be read: red until the user types again. */
+.day-input.invalid { border-color: var(--danger); background: var(--danger-dim); }
